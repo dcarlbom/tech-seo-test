@@ -1,0 +1,20 @@
+{
+  "name": "tech-seo-test",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "create": "node prepare.mjs",
+    "score": "node expert.mjs",
+    "test": "node --test test/*.test.mjs",
+    "smoke": "node test/production.mjs"
+  },
+  "dependencies": {
+    "cheerio": "1.2.0",
+    "robots-parser": "3.1.2",
+    "saxes": "6.0.0"
+  },
+  "license": "MIT"
+}

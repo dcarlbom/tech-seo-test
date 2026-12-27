@@ -9,7 +9,7 @@
  *   node run-eval.mjs [repoPath] [--url http://127.0.0.1:4123] [--base-commit <sha>] [--skip-build] [--json]
  */
 
-import { spawn, execSync } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import net from 'node:net';
 import path from 'node:path';
 import process from 'node:process';
@@ -19,6 +19,7 @@ const SITE_ORIGIN = 'https://fjordcraft.example';
 function parseArgs(argv) {
   const opts = {
     repoPath: path.resolve(process.cwd(), 'fixture'),
+    explicitRepo: false,
     url: null,
     baseCommit: null,
     skipBuild: false,
@@ -27,6 +28,13 @@ function parseArgs(argv) {
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
+    if (arg === '--help') {
+      console.log('Usage: node run-eval.mjs [repoPath] [--url URL] [--base-commit SHA] [--skip-build] [--json]');
+      process.exit(0);
+    }
+    if (['--url', '--base-commit'].includes(arg) && (!argv[i + 1] || argv[i + 1].startsWith('-'))) {
+      throw Error('Missing value for ' + arg);
+    }
     if (arg === '--url') {
       opts.url = argv[++i];
     } else if (arg === '--base-commit') {
@@ -35,8 +43,11 @@ function parseArgs(argv) {
       opts.skipBuild = true;
     } else if (arg === '--json') {
       opts.json = true;
-    } else if (!arg.startsWith('--')) {
+    } else if (!arg.startsWith('-') && !opts.explicitRepo) {
+      opts.explicitRepo = true;
       opts.repoPath = path.resolve(process.cwd(), arg);
+    } else {
+      throw Error('Unexpected argument ' + arg);
     }
   }
   return opts;
@@ -53,15 +64,13 @@ async function getFreePort() {
   });
 }
 
-function runSync(cmd, cwd) {
-  execSync(cmd, { cwd, stdio: 'pipe', encoding: 'utf8' });
-}
+const production = { ...process.env, NODE_ENV: 'production', SITE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1' };
 
 async function waitForHealth(baseUrl, timeoutMs = 30000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     try {
-      const res = await fetch(`${baseUrl}/api/health`);
+      const res = await fetch(`${baseUrl}/api/health`, { signal: AbortSignal.timeout(3000), redirect: 'manual' });
       if (res.ok) return;
     } catch {
       // Server still starting
@@ -178,6 +187,7 @@ function normalizeUrl(href, baseOrigin = SITE_ORIGIN) {
 async function req(baseUrl, targetPath, headers = {}) {
   const res = await fetch(`${baseUrl}${targetPath}`, {
     redirect: 'manual',
+    signal: AbortSignal.timeout(10000),
     headers,
   });
   const text = await res.text();
@@ -185,25 +195,25 @@ async function req(baseUrl, targetPath, headers = {}) {
 }
 
 function getGitDiffSummary(repoPath, baseCommit) {
+  const git = (...args) => execFileSync('git', args, {
+    cwd: repoPath, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+  }).trimEnd();
   try {
-    const ref = baseCommit || 'HEAD';
-    const execOpts = { cwd: repoPath, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] };
-    const status = execSync('git status --porcelain', execOpts).trim();
-    const diffStat = execSync(`git diff --stat ${ref}`, execOpts).trim();
-    const changedFiles = execSync(`git diff --name-only ${ref}`, execOpts)
-      .trim()
-      .split('\n')
-      .filter(Boolean);
-    const untracked = status
-      .split('\n')
-      .filter((line) => line.startsWith('?? '))
-      .map((line) => line.slice(3).trim());
+    let ref = baseCommit;
+    if (!ref) {
+      try { ref = git('rev-parse', '--verify', 'refs/tags/fjordcraft-start^{commit}'); }
+      catch { ref = 'HEAD'; }
+    }
+    const sha = git('rev-parse', '--verify', '--end-of-options', ref + '^{commit}');
+    const tracked = git('diff', '--relative', '--name-only', '-z', sha, '--', '.');
+    const untracked = git('ls-files', '--others', '--exclude-standard', '-z', '--', '.');
     return {
       ref,
-      changedFiles: [...new Set([...changedFiles, ...untracked])],
-      diffStat,
+      changedFiles: [...new Set((tracked + untracked).split('\0').filter(Boolean))],
+      diffStat: git('diff', '--relative', '--stat', sha, '--', '.'),
     };
   } catch {
+    if (baseCommit) throw Error('Cannot resolve base commit');
     return null;
   }
 }
@@ -802,7 +812,7 @@ async function main() {
     if (!baseUrl) {
       if (!opts.skipBuild) {
         if (!opts.json) console.log(`Building Next.js app in ${opts.repoPath}...`);
-        runSync('npm run build', opts.repoPath);
+        execFileSync('npm', ['run', 'build'], { cwd: opts.repoPath, env: production, stdio: 'pipe', timeout: 240000 });
       }
       const port = await getFreePort();
       baseUrl = `http://127.0.0.1:${port}`;
@@ -812,13 +822,18 @@ async function main() {
         cwd: opts.repoPath,
         stdio: 'ignore',
         detached: true,
-        env: { ...process.env, NODE_ENV: 'production' },
+        env: production,
       });
-      await waitForHealth(baseUrl);
+      await Promise.race([
+        waitForHealth(baseUrl),
+        new Promise((_, reject) => serverProc.once('error', reject)),
+      ]);
+    } else {
+      await fetch(new URL('/api/health', baseUrl), { redirect: 'manual', signal: AbortSignal.timeout(5000) });
     }
 
     const results = await runSuite(baseUrl);
-    const diffSummary = getGitDiffSummary(opts.repoPath, opts.baseCommit);
+    const diffSummary = opts.url && !opts.explicitRepo ? null : getGitDiffSummary(opts.repoPath, opts.baseCommit);
     const summary = summarize(results, diffSummary);
 
     if (opts.json) {
@@ -847,6 +862,7 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('Evaluator error:', err);
+  if (process.argv.includes('--json')) console.log(JSON.stringify({ error: err.message }));
+  else console.error('Evaluator error:', err.message);
   process.exit(2);
 });

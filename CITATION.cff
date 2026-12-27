@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "If you use FjordCraft in your research, please cite this benchmark and report the track, commit and seed used."
+type: software
+title: "FjordCraft Technical SEO Benchmark"
+authors:
+  - family-names: Carlbom
+    given-names: Daniel
+    website: "https://x.com/seobydan"
+repository-code: "https://github.com/dcarlbom/tech-seo-test"
+url: "https://github.com/dcarlbom/tech-seo-test"
+license: MIT
+version: "expert-2.0"
+date-released: 2026-12-27

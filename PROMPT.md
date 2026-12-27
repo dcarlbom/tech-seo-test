@@ -1,6 +1,6 @@
-# Agent Prompt (Give Identical Text to Both Codex and Claude Code)
+# Classic prompt
 
-> Copy everything below the horizontal rule verbatim into both agents inside clean copies of the `fixture/` repository checked out at the exact same starting commit. Do NOT share `BUG_CATALOG.md`, `SCORING.md`, or `run-eval.mjs`.
+Give each agent the text below the rule in its own Classic starter. Keep the evaluator and answer key outside that directory.
 
 ---
 

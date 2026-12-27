@@ -1,6 +1,6 @@
-# Private Answer Key & Seeded Bug Catalog
+# Classic answer key
 
-> **Keep this file outside the shared `fixture/` directory.** Both Codex and Claude Code should discover these issues purely from the `fixture/` repository and runtime behavior.
+This file is public. Keep it outside the agent workspace. Expert changes inventory, market coverage and scoring. See [the scoring guide](SCORING.md) for the differences.
 
 The fixture (`fixture/`) is a multi-region Next.js 15 App Router storefront (**FjordCraft**, `https://fjordcraft.example`) with 4 locales (`en-us`, `en-gb`, `sv-se`, `de-de`). It contains **12 distinct, realistic technical SEO defect categories** (30 automated SEO checks) plus **5 guardrail checks** to catch over-eager fixes.
 
@@ -46,8 +46,8 @@ The fixture (`fixture/`) is a multi-region Next.js 15 App Router storefront (**F
 - **What's broken (4 sub-defects)**:
   1. `ROLLOUT_HREFLANG_LOCALES` omits `de-de`, so `de-de` pages link to all 4 locales while `en-us`/`en-gb`/`sv-se` omit `de-de` (**missing return tags**).
   2. `en-gb` emits invalid ISO 3166-1 region code `en-UK` instead of `en-GB`.
-  3. `sv-se` emits invalid ISO 639-1 language code `se-SE` (Northern Sami!) instead of `sv-SE` (Swedish).
-  4. `x-default` is completely missing.
+  3. `sv-se` emits the wrong language code `se-SE` (Northern Sami) instead of `sv-SE` (Swedish).
+  4. `x-default` is missing from the Classic storefront contract.
 
 ### 7. Soft 404s on Unknown Product & Guide Slugs
 - **Files**: `src/app/[locale]/products/[slug]/page.tsx`, `src/app/[locale]/guides/[slug]/page.tsx`
